@@ -1,0 +1,95 @@
+version: "3.8"
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: retail-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${APP_DB}
+      POSTGRES_USER: ${APP_DB_SUPER}
+      POSTGRES_PASSWORD: ${APP_DB_SUPER_PASS}
+      TZ: ${TZ}
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db_init:/docker-entrypoint-initdb.d:ro
+    networks: [retail-net]
+
+  pgadmin:
+    image: dpage/pgadmin4:8
+    container_name: pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@example.com
+      PGADMIN_DEFAULT_PASSWORD: adminadmin
+      TZ: ${TZ}
+    ports: ["8081:80"]
+    depends_on: [postgres]
+    networks: [retail-net]
+
+  zabbix-db:
+    image: postgres:16
+    container_name: zabbix-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${ZBX_DB}
+      POSTGRES_USER: ${ZBX_DB_USER}
+      POSTGRES_PASSWORD: ${ZBX_DB_PASS}
+      TZ: ${TZ}
+    volumes:
+      - zbxpg:/var/lib/postgresql/data
+    networks: [retail-net]
+
+  zabbix-server:
+    image: zabbix/zabbix-server-pgsql:alpine-7.0.11
+    container_name: zabbix-server
+    restart: unless-stopped
+    environment:
+      DB_SERVER_HOST: zabbix-db
+      DB_SERVER_PORT: "5432"
+      POSTGRES_DB: ${ZBX_DB}
+      POSTGRES_USER: ${ZBX_DB_USER}
+      POSTGRES_PASSWORD: ${ZBX_DB_PASS}
+      TZ: ${TZ}
+    depends_on: [zabbix-db]
+    ports: ["10051:10051"]
+    networks: [retail-net]
+
+  zabbix-web:
+    image: zabbix/zabbix-web-nginx-pgsql:alpine-7.0.11
+    container_name: zabbix-web
+    restart: unless-stopped
+    environment:
+      ZBX_SERVER_HOST: zabbix-server
+      DB_SERVER_HOST: zabbix-db
+      DB_SERVER_PORT: "5432"
+      POSTGRES_DB: ${ZBX_DB}
+      POSTGRES_USER: ${ZBX_DB_USER}
+      POSTGRES_PASSWORD: ${ZBX_DB_PASS}
+      PHP_TZ: ${TZ}
+    depends_on: [zabbix-server]
+    ports: ["8080:8080"]
+    networks: [retail-net]
+
+  zabbix-agent2:
+    image: zabbix/zabbix-agent2:alpine-7.0.11
+    container_name: zabbix-agent2
+    restart: unless-stopped
+    environment:
+      ZBX_SERVER_HOST: zabbix-server
+      ZBX_ACTIVE_ALLOW: "true"
+      ZBX_HOSTNAME: retail-postgres
+      TZ: ${TZ}
+      # Агент будет брать метрики из PostgreSQL:
+      ZBX_PLUGIN_POSTGRES_CONNSTRING: postgresql://${ZBX_MON}:${ZBX_MON_PASS}@postgres:5432/${APP_DB}?sslmode=disable
+    depends_on: [postgres, zabbix-server]
+    networks: [retail-net]
+    
+
+networks:
+  retail-net:
+
+volumes:
+  pgdata:
+  zbxpg:
